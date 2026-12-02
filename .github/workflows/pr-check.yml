@@ -6,7 +6,7 @@ name: PR check
 # không bao giờ có kết quả và PR bị treo. Thay vào đó job `changes` xem PR đụng phần nào,
 # phần không đụng thì job bị skip.
 #
-# Ruleset chỉ cần bắt buộc MỘT check: "PR check" (job cuối, gom kết quả của api + web).
+# Ruleset chỉ cần bắt buộc MỘT check: "PR check" (job cuối, gom kết quả của api + api-nest + web).
 on:
   pull_request:
     branches:
@@ -29,6 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       api: ${{ steps.filter.outputs.api }}
+      api-nest: ${{ steps.filter.outputs.api-nest }}
       web: ${{ steps.filter.outputs.web }}
     steps:
       - uses: dorny/paths-filter@v3
@@ -39,6 +40,11 @@ jobs:
           filters: |
             api:
               - 'apps/api/**'
+              - '.github/workflows/pr-check.yml'
+            api-nest:
+              - 'apps/api-nest/**'
+              - 'package.json'
+              - 'package-lock.json'
               - '.github/workflows/pr-check.yml'
             web:
               - 'apps/web/**'
@@ -116,6 +122,88 @@ jobs:
           path: apps/api/target/surefire-reports
           retention-days: 7
 
+  api-nest:
+    name: API (Nest) tests & image
+    needs: changes
+    if: needs.changes.outputs.api-nest == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+
+    # Postgres + Redis cho test e2e (GET /api/health)
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: llmchad
+          POSTGRES_USER: llmchad
+          POSTGRES_PASSWORD: llmchad
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U llmchad"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+
+    # Giá trị giả, chỉ dùng trong CI (src/config/env.ts bắt buộc có các biến này)
+    env:
+      DATABASE_URL: postgres://llmchad:llmchad@localhost:5432/llmchad
+      # TokenService decode bằng Base64 giống Spring
+      JWT_SECRET: Y2ktb25seS1zZWNyZXQtYXQtbGVhc3QtMzItY2hhcmFjdGVycy1sb25n
+      LLM_BASE_URL: http://localhost
+      LLM_API_KEY: dummy
+      LLM_MODEL: dummy
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # Lockfile nằm ở root (npm workspaces) nên cài ở root
+      - name: Install dependencies
+        run: npm ci
+
+      # Client Prisma (src/generated) không commit; lint --type-aware và build đều cần nó
+      - name: Generate Prisma client
+        working-directory: apps/api-nest
+        run: npx prisma generate
+
+      - name: Lint
+        run: npm run lint -w apps/api-nest
+
+      # nest build chạy tsc, nên bước này cũng bắt lỗi type
+      - name: Build
+        run: npm run build -w apps/api-nest
+
+      - name: Unit tests
+        run: npm test -w apps/api-nest
+
+      - name: E2E tests
+        run: npm run test:e2e -w apps/api-nest
+
+      # Build image để chắc Dockerfile còn chạy; chưa deploy nên không push
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          # Context là root vì Dockerfile cần package-lock.json của workspaces
+          context: .
+          file: apps/api-nest/Dockerfile
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha,scope=api-nest
+          cache-to: type=gha,mode=max,scope=api-nest
+
   web:
     name: Web lint & build
     needs: changes
@@ -146,7 +234,7 @@ jobs:
   # thì job sẽ bị skip theo khi api fail, mà skip lại được tính là Success → lọt PR lỗi).
   pr-check:
     name: PR check
-    needs: [changes, api, web]
+    needs: [changes, api, api-nest, web]
     if: always()
     runs-on: ubuntu-latest
     steps:

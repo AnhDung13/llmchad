@@ -4,6 +4,10 @@ node_modules/
 # Build output
 apps/api/target/
 apps/web/dist/
+apps/api-nest/dist/
+apps/api-nest/coverage/
+apps/api-nest/src/generated/
+apps/api-nest/*.tsbuildinfo
 
 # Secrets — never commit API keys
 .env
