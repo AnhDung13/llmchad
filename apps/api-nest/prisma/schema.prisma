@@ -1,0 +1,63 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Conversation {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  title      String    @db.VarChar(200)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  modifiedAt DateTime  @default(now()) @map("modified_at") @db.Timestamptz(6)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  messages   Message[]
+
+  @@index([userId, modifiedAt(sort: Desc)], map: "idx_conversations_user_modified")
+  @@map("conversations")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model Message {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  conversationId String       @map("conversation_id") @db.Uuid
+  /// 'user' | 'assistant' (CHECK constraint trong DB)
+  role           String       @db.VarChar(16)
+  content        String
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  reasoning      String?
+  sources        Json?
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([conversationId, createdAt], map: "idx_messages_conversation_created")
+  @@map("messages")
+}
+
+model UserIdentity {
+  id             BigInt   @id @default(autoincrement())
+  userId         String   @map("user_id") @db.Uuid
+  provider       String   @db.VarChar(20)
+  providerUserId String   @map("provider_user_id") @db.VarChar(255)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([provider, providerUserId])
+  @@index([userId], map: "idx_user_identities_user_id")
+  @@map("user_identities")
+}
+
+model User {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email           String         @unique @db.VarChar(255)
+  passwordHash    String?        @map("password_hash") @db.VarChar(100)
+  displayName     String         @map("display_name") @db.VarChar(256)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  emailVerifiedAt DateTime?      @default(now()) @map("email_verified_at") @db.Timestamptz(6)
+  conversations   Conversation[]
+  identities      UserIdentity[]
+
+  @@map("users")
+}
