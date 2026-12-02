@@ -1,0 +1,16 @@
+# Context build là thư mục gốc repo: chỉ cho vào những gì Dockerfile cần
+**
+
+!package.json
+!package-lock.json
+!apps/web/package.json
+!apps/api-nest/
+
+apps/api-nest/node_modules
+apps/api-nest/dist
+apps/api-nest/coverage
+apps/api-nest/src/generated
+apps/api-nest/*.tsbuildinfo
+apps/api-nest/.env
+apps/api-nest/.env.*
+!apps/api-nest/.env.example
